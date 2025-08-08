@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Yuno Dino Run</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            font-family: 'Press Start 2P', cursive;
+            background-color: #f7fafc;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            flex-direction: column;
+            height: 100vh;
+            margin: 0;
+            overflow: hidden;
+        }
+        #game-container {
+            border: 4px solid #4a5568;
+            border-radius: 8px;
+            box-shadow: 0 10px 20px rgba(0,0,0,0.1);
+            position: relative;
+            overflow: hidden;
+            /* O fundo branco foi removido para dar lugar à imagem de fundo do canvas */
+        }
+        canvas {
+            display: block;
+        }
+        #instructions {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: #f0f0f0; /* Cor do texto alterada para melhor contraste com o fundo */
+            text-shadow: 2px 2px 4px #000000; /* Sombra no texto para legibilidade */
+            text-align: center;
+            font-size: 16px;
+            line-height: 1.5;
+            background: rgba(0, 0, 0, 0.5);
+            padding: 20px;
+            border-radius: 10px;
+        }
+    </style>
+</head>
+<body class="bg-gray-100">
+
+    <div id="game-container" class="w-full max-w-3xl aspect-[2/1]">
+        <canvas id="gameCanvas"></canvas>
+        <div id="instructions">
+            <h2 class="text-2xl mb-4">Yuno Dino Run</h2>
+            <p>Pressione Espaço ou Toque para Pular</p>
+            <p class="mt-2">Clique para Iniciar</p>
+        </div>
+    </div>
+    <div id="score-container" class="mt-4 text-2xl text-gray-700">
+        Score: <span id="score">0</span>
+    </div>
+
+    <script>
+        // --- Configurações Iniciais ---
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const instructions = document.getElementById('instructions');
+        const scoreElement = document.getElementById('score');
+        const gameContainer = document.getElementById('game-container');
+
+        let score = 0;
+        let gameSpeed = 5;
+        let isPlaying = false;
+        let gameOver = false;
+        let obstacles = [];
+        let frameCount = 0;
+        let bossSpawned = false;
+        let backgroundX = 0;
+
+        // --- Redimensionamento do Canvas ---
+        function resizeCanvas() {
+            canvas.width = gameContainer.clientWidth;
+            canvas.height = gameContainer.clientHeight;
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        // --- IMAGENS ATUALIZADAS ---
+        const playerImage = new Image();
+        playerImage.src = 'https://i.postimg.cc/C5VBcy7S/dinoyuno.png';
+
+        const coffeeImage = new Image();
+        coffeeImage.src = 'https://i.postimg.cc/TYDgj9cR/Gemini-Generated-Image-fxw9mefxw9mefxw9-removebg-preview.png';
+
+        const crackerImage = new Image();
+        crackerImage.src = 'https://i.postimg.cc/c6yKkpcd/Gemini-Generated-Image-netdegnetdegnetd-removebg-preview.png';
+
+        const bossImage = new Image();
+        bossImage.src = 'https://i.postimg.cc/4xhjRcPf/jgn.png'; // Boss continua o mesmo
+
+        const backgroundImage = new Image();
+        backgroundImage.src = 'https://i.postimg.cc/k5fbMh7y/Gemini-Generated-Image-x53c3bx53c3bx53c.png';
+
+        // --- Jogador (Dino) ---
+        const player = {
+            x: 60,
+            y: canvas.height - 70,
+            width: 70, // Dimensões ajustadas para a nova imagem
+            height: 70,
+            velocityY: 0,
+            gravity: 0.45, // AJUSTADO: Gravidade menor para um pulo mais lento e "flutuante"
+            jumpForce: 13, // AJUSTADO: Força do pulo menor para equilibrar a nova gravidade
+            isJumping: false,
+            
+            draw() {
+                // Desenha a imagem do novo dinossauro
+                ctx.drawImage(playerImage, this.x, this.y, this.width, this.height);
+            },
+
+            jump() {
+                if (!this.isJumping && this.y >= canvas.height - this.height - 10) {
+                    this.isJumping = true;
+                    this.velocityY = -this.jumpForce;
+                }
+            },
+
+            update() {
+                this.y += this.velocityY;
+                const groundPosition = canvas.height - this.height - 10;
+                
+                if (this.y < groundPosition) {
+                    this.velocityY += this.gravity;
+                } else {
+                    this.y = groundPosition;
+                    this.velocityY = 0;
+                    this.isJumping = false;
+                }
+            }
+        };
+
+        // --- Obstáculos ---
+        class Obstacle {
+            constructor() {
+                this.x = canvas.width;
+                this.isFloating = Math.random() < 0.35; // Um pouco mais de bolachas voadoras
+
+                if (score >= 1000 && !bossSpawned) {
+                    this.type = 'boss';
+                    this.width = 120;
+                    this.height = 120;
+                    this.y = canvas.height - this.height - 10;
+                    bossSpawned = true;
+                } else if (this.isFloating) {
+                    this.type = 'cracker'; // Alterado para 'cracker'
+                    this.width = 50;
+                    this.height = 50;
+                    this.y = canvas.height - 90 - Math.random() * 60; // Ajuste de altura
+                } else {
+                    this.type = 'cup';
+                    this.width = 50; // Tamanho da xícara
+                    this.height = 50;
+                    this.y = canvas.height - this.height - 10;
+                }
+            }
+
+            draw() {
+                if (this.type === 'cup') {
+                    ctx.drawImage(coffeeImage, this.x, this.y, this.width, this.height);
+                } else if (this.type === 'cracker') {
+                    ctx.drawImage(crackerImage, this.x, this.y, this.width, this.height);
+                } else if (this.type === 'boss') {
+                    ctx.drawImage(bossImage, this.x, this.y, this.width, this.height);
+                }
+            }
+
+            update() {
+                this.x -= gameSpeed;
+            }
+        }
+
+        function handleObstacles() {
+            const spawnInterval = Math.max(75, 150 - gameSpeed * 8);
+            if (frameCount % Math.floor(spawnInterval) === 0) {
+                if (obstacles.length === 0 || obstacles[obstacles.length - 1].x < canvas.width - 250) {
+                    obstacles.push(new Obstacle());
+                }
+            }
+            
+            for (let i = obstacles.length - 1; i >= 0; i--) {
+                let o = obstacles[i];
+                o.update();
+                o.draw();
+
+                if (o.x + o.width < 0) {
+                    obstacles.splice(i, 1);
+                }
+
+                if (player.x < o.x + o.width &&
+                    player.x + player.width > o.x &&
+                    player.y < o.y + o.height &&
+                    player.y + player.height > o.y) {
+                    endGame();
+                }
+            }
+        }
+
+        // --- Loop Principal do Jogo ---
+        function drawBackground() {
+            // Efeito de parallax para o fundo se mover mais devagar
+            backgroundX -= gameSpeed / 5;
+            
+            // Loop do fundo
+            if (backgroundX <= -canvas.width) {
+                backgroundX = 0;
+            }
+            
+            ctx.drawImage(backgroundImage, backgroundX, 0, canvas.width, canvas.height);
+            // Desenha a segunda imagem para criar a ilusão de loop contínuo
+            ctx.drawImage(backgroundImage, backgroundX + canvas.width, 0, canvas.width, canvas.height);
+        }
+
+        function gameLoop() {
+            if (gameOver) return;
+
+            requestAnimationFrame(gameLoop);
+            frameCount++;
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // 1. Desenha o fundo
+            drawBackground();
+
+            // 2. Desenha o chão (por cima do fundo)
+            ctx.fillStyle = '#4a5568';
+            ctx.fillRect(0, canvas.height - 10, canvas.width, 10);
+
+            // 3. Desenha o jogador e os obstáculos
+            player.update();
+            player.draw();
+            handleObstacles();
+
+            // 4. Atualiza a pontuação
+            score++;
+            scoreElement.innerText = Math.floor(score);
+            if (frameCount % 200 === 0) {
+                gameSpeed += 0.15;
+            }
+        }
+
+        // --- Funções de Controle do Jogo ---
+        function startGame() {
+            if (isPlaying) return;
+            
+            score = 0;
+            gameSpeed = 5;
+            obstacles = [];
+            frameCount = 0;
+            gameOver = false;
+            isPlaying = true;
+            bossSpawned = false;
+            player.y = canvas.height - player.height - 10;
+            player.isJumping = false;
+
+            instructions.style.display = 'none';
+            gameLoop();
+        }
+
+        function endGame() {
+            gameOver = true;
+            isPlaying = false;
+            instructions.innerHTML = `<h2 class="text-2xl mb-4" style="color: #ef4444;">Fim de Jogo!</h2><p>Score: ${Math.floor(score)}</p><p class="mt-2">Clique para reiniciar</p>`;
+            instructions.style.display = 'block';
+        }
+
+        // --- Controles ---
+        document.addEventListener('keydown', (e) => {
+            if (e.code === 'Space' && isPlaying) {
+                player.jump();
+            }
+        });
+
+        document.body.addEventListener('mousedown', () => {
+            if (!isPlaying) {
+                startGame();
+            } else if (isPlaying) {
+                player.jump();
+            }
+        });
+        
+        document.body.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+             if (!isPlaying) {
+                startGame();
+            } else if (isPlaying) {
+                player.jump();
+            }
+        }, { passive: false });
+
+    </script>
+</body>
+</html>
